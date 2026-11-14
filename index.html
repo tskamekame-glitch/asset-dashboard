@@ -2907,9 +2907,10 @@ function ruleCurrentPrice(r){
   </div>
 </div>
 <div class="panel" id="tab-sell">
-  <div class="phead"><div class="phead-inner"><h1>💴 売却収支</h1><div style="display:flex;gap:6px"><button class="btn-accent" style="font-size:12px;padding:6px 10px" onclick="slExport()">↓ 出力</button><button class="btn-accent" style="font-size:12px;padding:6px 10px" onclick="slImportClick()">↑ 取込</button><button class="btn-accent" onclick="slOpenModal()">＋ 追加</button></div></div></div>
+  <div class="phead"><div class="phead-inner"><h1>💴 売却収支</h1><div style="display:flex;gap:6px"><button class="btn-accent" style="font-size:12px;padding:6px 10px" onclick="slExport()">↓ 出力</button><button class="btn-accent" style="font-size:12px;padding:6px 10px" onclick="slImportClick()">↑ 取込</button><button class="btn-accent" style="font-size:12px;padding:6px 10px" onclick="document.getElementById('sl-fx-file').click()">FX決済CSV</button><button class="btn-accent" onclick="slOpenModal()">＋ 追加</button></div></div></div>
   <div style="padding:12px 16px"><label style="font-size:12px">口座区分 <select id="sl-account-scope" onchange="tradeAccountSet(this.value)" style="padding:7px;border:1px solid var(--border);border-radius:8px;background:var(--bg2);color:var(--text)"><option value="all">全口座</option><option value="specified">特定口座のみ</option><option value="nisa">NISAのみ</option><option value="general">一般口座のみ</option></select></label> <span style="font-size:11px;color:var(--text3)">両タブ共通の絞り込み／このタブは全期間</span></div>
   <input type="file" id="sl-import-file" accept=".json" style="display:none" onchange="slImport(event)">
+  <input type="file" id="sl-fx-file" accept=".csv" style="display:none" onchange="slFxImport(event)">
   <div class="page-inner">
     <!-- 税務サマリー -->
     <div id="sl-tax-summary" style="margin-bottom:14px"></div>
@@ -11740,6 +11741,66 @@ function slSaveEntry(){
   slSaveData();slCloseModal();slRender();if(typeof pnlRender==='function')pnlRender();showToast('💴 売却記録を保存しました');
 }
 function slDeleteEntry(){if(!confirm('削除しますか？'))return;slData=slData.filter(x=>String(x.id)!==String(slEditingId));slSaveData();slCloseModal();slRender();if(typeof pnlRender==='function')pnlRender();}
+// ── SBI FX決済CSV取込 ──
+function slFxParseCsv(text){
+  const rows=[];let row=[],cell='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++;}else q=false;}else cell+=c;}
+    else if(c==='"')q=true;
+    else if(c===','){row.push(cell);cell='';}
+    else if(c==='\n'){row.push(cell);rows.push(row);row=[];cell='';}
+    else if(c!=='\r')cell+=c;
+  }
+  if(cell!==''||row.length){row.push(cell);rows.push(row);}
+  return rows.filter(r=>r.some(v=>String(v).trim()!==''));
+}
+async function slFxImport(event){
+  const file=event.target.files&&event.target.files[0];event.target.value='';
+  if(!file)return;
+  try{
+    const buf=await file.arrayBuffer();
+    let text=new TextDecoder('utf-8').decode(buf);
+    if(text.includes('\uFFFD'))text=new TextDecoder('shift-jis').decode(buf);
+    const rows=slFxParseCsv(text.replace(/^\uFEFF/,''));
+    if(rows.length<2)throw new Error('データ行がありません');
+    const head=rows[0].map(h=>String(h).trim());
+    const ix=k=>head.indexOf(k);
+    const need=['注文番号','約定日','建玉番号','通貨ペア','取引','数量','決済価格(建単価)','手数料','実現スワップ','実現損益','合計損益'];
+    for(const k of need)if(ix(k)<0)throw new Error('見出し「'+k+'」が見つかりません。SBIのFX決済CSVか確認してください');
+    const num=v=>{const n=Number(String(v==null?'':v).replace(/[,\s]/g,''));return Number.isFinite(n)?n:0;};
+    const dstr=v=>{const m=String(v||'').match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);return m?m[1]+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0'):'';};
+    const opens=[],settles=[];
+    for(const r of rows.slice(1)){
+      const g=k=>r[ix(k)]||'';
+      const rec={order:String(g('注文番号')).trim(),date:dstr(g('約定日')),pos:String(g('建玉番号')).trim(),pair:String(g('通貨ペア')).trim(),kind:String(g('取引')).trim(),shares:num(g('数量')),price:num(g('決済価格(建単価)')),fee:num(g('手数料')),swap:num(g('実現スワップ')),real:num(g('実現損益')),total:num(g('合計損益'))};
+      if(!rec.order)continue;
+      if(rec.kind.indexOf('新規')===0)opens.push(rec);else if(rec.kind.indexOf('決済')===0)settles.push(rec);
+    }
+    if(!settles.length)throw new Error('決済行がありません');
+    try{localStorage.setItem('sellRecords_beforeFxImport',localStorage.getItem(SL_KEY)||'[]');}catch(e){}
+    let added=0,skipped=0;
+    for(const s of settles){
+      const id='fx-'+s.order;
+      if(slData.some(d=>String(d.id)===id||d.fxOrderId===s.order)){skipped++;continue;}
+      let o=opens.find(x=>x.pos===s.pos&&!x.used)||opens.find(x=>x.pair===s.pair&&x.shares===s.shares&&!x.used)||opens.find(x=>x.pair===s.pair&&!x.used);
+      if(o)o.used=true;
+      let buyPrice=o?o.price:0, buyDate=o?o.date:'';
+      if(!(buyPrice>0)&&s.shares>0){
+        // 建玉がCSV内で対応しない場合は実現損益から建単価を逆算する
+        const implied=s.kind.indexOf('決済買')===0?s.price+s.real/s.shares:s.price-s.real/s.shares;
+        if(Number.isFinite(implied)&&implied>0)buyPrice=Math.round(implied*1000)/1000;
+      }
+      const cost=buyPrice>0?s.shares*buyPrice:null;
+      const sellTotal=cost!=null?cost+s.total:null;
+      const name=s.pair.replace('-','/')||'米ドル/円';
+      slData.push({id,fxOrderId:s.order,name,cat:'FX',shares:s.shares,sellPrice:s.price,buyPrice,date:s.date,taxBuyDate:buyDate,account:'FX口座',memo:'SBI FX決済CSV取込（実現損益 '+Math.round(s.real).toLocaleString()+'円／スワップ '+Math.round(s.swap).toLocaleString()+'円）',sellTotal,cost,gain:s.total,tax:0,net:sellTotal,fee:s.fee});
+      added++;
+    }
+    if(added)slSaveData();
+    slRender();if(typeof pnlRender==='function')pnlRender();
+    showToast('FX決済CSVを取り込みました：追加 '+added+'件'+(skipped?'／取込済み '+skipped+'件はスキップ':''));
+  }catch(err){showToast('FX決済CSVの取込を停止しました：'+err.message,10000);}
+}
 function slExport(){
   const blob=new Blob([JSON.stringify(slData,null,2)],{type:'application/json'});
   const a=document.createElement('a');
