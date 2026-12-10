@@ -63,11 +63,12 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .bottom-nav{
   position:fixed;bottom:0;left:0;right:0;z-index:200;
   background:var(--bg);border-top:0.5px solid var(--border);
-  display:flex;overflow-x:auto;-webkit-overflow-scrolling:touch;
-  scrollbar-width:none;
+  overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+  scrollbar-width:none;touch-action:pan-x;
   padding-bottom:var(--safe-bot);
 }
 .bottom-nav::-webkit-scrollbar{display:none}
+.bottom-nav-inner{display:flex;width:max-content;min-width:100%;}
 .nav-btn{
   flex:0 0 auto;min-width:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:3px;padding:8px 4px;border:none;background:transparent;
@@ -623,6 +624,7 @@ tr.wl-row-order td:first-child{box-shadow:inset 3px 0 0 #185FA5}
      BOTTOM NAVIGATION
 ============================================================ -->
 <nav class="bottom-nav">
+ <div class="bottom-nav-inner">
   <button class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ni">🏠</span>ホーム</button>
   <button class="nav-btn" data-tab="manager" onclick="switchTab('manager')"><span class="ni">💰</span>資産管理</button>
   <button class="nav-btn" data-tab="trend" onclick="switchTab('trend')"><span class="ni">📈</span>推移</button>
@@ -645,6 +647,7 @@ tr.wl-row-order td:first-child{box-shadow:inset 3px 0 0 #185FA5}
   <button class="nav-btn" data-tab="tsumitate" onclick="switchTab('tsumitate')"><span class="ni">🌱</span>積立</button>
   <button class="nav-btn" data-tab="watchlist" onclick="switchTab('watchlist')"><span class="ni">👀</span>ウォッチ銘柄</button>
   <button class="nav-btn" data-tab="returns" onclick="switchTab('returns')"><span class="ni">📅</span>収益レポート</button>
+ </div>
 </nav>
 
 <!-- ============================================================
@@ -733,7 +736,7 @@ tr.wl-row-order td:first-child{box-shadow:inset 3px 0 0 #185FA5}
 <!-- ========== HOME ========== -->
 <div class="panel active" id="tab-home">
   <div style="background:var(--bg);min-height:100vh;padding-bottom:80px">
-    <div style="text-align:right;padding:6px 14px 0;font-size:10px;color:var(--text3)">build 2026-12-10-3（タブ横スクロール＋信用損益自動補完）</div>
+    <div style="text-align:right;padding:6px 14px 0;font-size:10px;color:var(--text3)">build 2026-12-10-5（タブバーを内側ラッパー方式に変更）</div>
     <!-- 週次更新ウィザード -->
     <div style="padding:12px 14px 0"><div id="weeklyWizardPanel" style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:14px"></div></div>
 
@@ -7403,25 +7406,26 @@ async function amSaveToSheet(){
 async function slSaveToSheet(){
   if(!amIsOnline||!amSpreadsheetId)return;
   try{
-    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate'];
+    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated'];
     const values=[cols,...slData.map(d=>cols.map(k=>d[k]!==undefined&&d[k]!==null?d[k]:''))];
-    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:amSpreadsheetId,range:`sell!A1:U${values.length+10}`,valueInputOption:'RAW',resource:{values}});
-    if(slData.length+1<500)await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:amSpreadsheetId,range:`sell!A${slData.length+2}:U1000`});
+    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:amSpreadsheetId,range:`sell!A1:W${values.length+10}`,valueInputOption:'RAW',resource:{values}});
+    if(slData.length+1<500)await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:amSpreadsheetId,range:`sell!A${slData.length+2}:W1000`});
   }catch(e){console.error('slSaveToSheet error',e);}
 }
 async function slLoadFromSheet(){
   if(!amIsOnline||!amSpreadsheetId)return;
   try{
-    const res=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:amSpreadsheetId,range:'sell!A2:U1000'});
+    const res=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:amSpreadsheetId,range:'sell!A2:W1000'});
     const rows=res.result.values||[];
     if(rows.length===0)return;
-    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate'];
+    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated'];
     const numKeys=new Set(['shares','sellPrice','buyPrice','sellTotal','cost','gain','tax','net','fee']);
+    const boolKeys=new Set(['margin','taxEstimated']);
     slData=rows.filter(r=>r[0]).map(r=>{
       const obj={};
       cols.forEach((k,i)=>{
         const v=r[i]!==undefined?r[i]:'';
-        obj[k]=numKeys.has(k)?(v===''||v===null?null:parseFloat(v)):v;
+        obj[k]=boolKeys.has(k)?(v===true||v==='TRUE'||v==='true'||v===1):numKeys.has(k)?(v===''||v===null?null:parseFloat(v)):v;
       });
       return obj;
     });
@@ -17670,8 +17674,12 @@ function mgEnsureRealized(){
   if(typeof slData==='undefined'||typeof sbiTradeState!=='function'||typeof sbiMarginRealized!=='function')return;
   const trades=sbiTradeState().trades||[];
   if(!trades.some(t=>t.side==='msell'))return;
+  // シート往復で margin フラグが落ちた既存レコードを修復する（キーが返済売りと一致するものが対象）
+  const msellKeys=new Set(trades.filter(t=>t.side==='msell').map(t=>t.key));
+  let flagFixed=false;
+  slData.forEach(d=>{if(d.sbiTradeKey&&msellKeys.has(d.sbiTradeKey)&&!d.margin){d.margin=true;flagFixed=true;}});
   const mr=sbiMarginRealized(trades,slData);
-  if(!mr.added.length&&!mr.updated.length)return;
+  if(!mr.added.length&&!mr.updated.length){if(flagFixed){if(typeof slSaveData==='function')slSaveData();if(typeof slRender==='function')slRender();}return;}
   mr.added.forEach(d=>slData.push(d));
   mr.updated.forEach(u=>{const d=slData.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
   if(typeof slSaveData==='function')slSaveData();
