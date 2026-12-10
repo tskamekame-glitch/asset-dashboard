@@ -17663,9 +17663,25 @@ function mgDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:
 function mgAddMonths(dstr,n){const d=new Date(dstr+'T00:00:00');d.setMonth(d.getMonth()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function mgYen(n){return (n<0?'-¥'+Math.abs(Math.round(n)).toLocaleString('ja-JP'):'¥'+Math.round(n).toLocaleString('ja-JP'));}
 function mgSigned(n){return (n>0?'+':n<0?'-':'')+Math.abs(Math.round(n)).toLocaleString('ja-JP')+'円';}
+// 台帳に返済売りがあるのに売却レコードが無い場合は、台帳から自動で補完する（取込時の版差や端末間の同期ずれでレコードだけ欠けた状態を回復する）
+function mgEnsureRealized(){
+ try{
+  if(typeof slData==='undefined'||typeof sbiTradeState!=='function'||typeof sbiMarginRealized!=='function')return;
+  const trades=sbiTradeState().trades||[];
+  if(!trades.some(t=>t.side==='msell'))return;
+  const mr=sbiMarginRealized(trades,slData);
+  if(!mr.added.length&&!mr.updated.length)return;
+  mr.added.forEach(d=>slData.push(d));
+  mr.updated.forEach(u=>{const d=slData.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
+  if(typeof slSaveData==='function')slSaveData();
+  if(typeof slSaveToSheet==='function')slSaveToSheet();
+  if(typeof slRender==='function')slRender();
+ }catch(e){}
+}
 function mgRender(){
  const sumEl=document.getElementById('mg-summary'),openEl=document.getElementById('mg-open'),closedEl=document.getElementById('mg-closed'),aggEl=document.getElementById('mg-agg'),noteEl=document.getElementById('mg-note');
  if(!sumEl)return;
+ mgEnsureRealized();
  const closed=(typeof slData!=='undefined'?slData:[]).filter(d=>d.margin);
  const mm=mgMatch(),open=mm.open,closedInfo=mm.closedInfo;
  const prices=mgPriceMap(),today=todayStr();
