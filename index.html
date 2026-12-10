@@ -17609,7 +17609,7 @@ function sbiTradeParse(text){
  if(r.length!==head.length){errors.push(`行${h+i+2}: 列数が見出しと一致しません（見出し ${head.length}／行 ${r.length}）`);return;}
  const t={code,name:name.replace(/[\r\n]/g,' ').trim(),date:sbiTradeDate(get('date')),settle:sbiTradeDate(get('settle')),side:margin||(/売/.test(side)?'sell':'buy'),margin:!!margin,account:sbiTradeAccount(get('account')||side),shares:num(get('shares')),price:num(get('price')),fee:num(get('fee')),tax:num(get('tax')),net:num(get('net')),cost:num(get('cost'))};
  if(!/^(\d{4}|\d{3}[A-Z])$/.test(code)){excluded.push(`行${h+i+2}: ${name||'銘柄名なし'} / コード ${code||'なし'}（国内株式のコードとして照合できないため除外）`);return;}
- if(!t.date||!(t.shares>0)||!(t.price>0)){errors.push(`行${h+i+2}: コード・約定日・数量・単価を確認してください`);return;}t.key=sbiTradeKey(t);if(trades.some(x=>x.key===t.key))errors.push(`行${h+i+2}: 同条件の約定が複数あります。約定を合算した一覧に整えてください`);trades.push(t);});
+ if(!t.date||!(t.shares>0)||!(t.price>0)){errors.push(`行${h+i+2}: コード・約定日・数量・単価を確認してください`);return;}const dup=trades.find(x=>x.code===t.code&&x.account===t.account&&x.date===t.date&&x.side===t.side&&x.price===t.price);if(dup){const sumN=(a,b)=>a==null&&b==null?null:(a||0)+(b||0);dup.shares+=t.shares;dup.fee=sumN(dup.fee,t.fee);dup.tax=sumN(dup.tax,t.tax);dup.net=sumN(dup.net,t.net);dup.cost=sumN(dup.cost,t.cost);dup.key=sbiTradeKey(dup);return;}t.key=sbiTradeKey(t);trades.push(t);});
  if(errors.length)throw Error(errors.join('\n'));if(!trades.length)throw Error('有効な国内株式の取引がありません。'+excluded.join('\n'));trades.excluded=excluded;return trades;
 }
 // 信用買い（建玉→返済売り）を台帳全体で照合し、売却タブ用の確定損益レコードを作る。返済の対応付けは当日建玉を優先し、残りは古い建玉から（FIFO）。買方金利は約定履歴に無いため未反映。
