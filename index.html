@@ -736,7 +736,7 @@ tr.wl-row-order td:first-child{box-shadow:inset 3px 0 0 #185FA5}
 <!-- ========== HOME ========== -->
 <div class="panel active" id="tab-home">
   <div style="background:var(--bg);min-height:100vh;padding-bottom:80px">
-    <div style="text-align:right;padding:6px 14px 0;font-size:10px;color:var(--text3)">build 2026-12-19-1（現物売却の取得原価：譲渡益税明細との照合緩和・順不同/同時取込対応）</div>
+    <div style="text-align:right;padding:6px 14px 0;font-size:10px;color:var(--text3)">build 2026-12-19-2（信用返済買の決済損益を確定損益に含める）</div>
     <!-- 週次更新ウィザード -->
     <div style="padding:12px 14px 0"><div id="weeklyWizardPanel" style="background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:14px"></div></div>
 
@@ -7406,19 +7406,19 @@ async function amSaveToSheet(){
 async function slSaveToSheet(){
   if(!amIsOnline||!amSpreadsheetId)return;
   try{
-    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated'];
+    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated','marginKind'];
     const values=[cols,...slData.map(d=>cols.map(k=>d[k]!==undefined&&d[k]!==null?d[k]:''))];
-    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:amSpreadsheetId,range:`sell!A1:W${values.length+10}`,valueInputOption:'RAW',resource:{values}});
-    if(slData.length+1<500)await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:amSpreadsheetId,range:`sell!A${slData.length+2}:W1000`});
+    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:amSpreadsheetId,range:`sell!A1:X${values.length+10}`,valueInputOption:'RAW',resource:{values}});
+    if(slData.length+1<500)await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:amSpreadsheetId,range:`sell!A${slData.length+2}:X1000`});
   }catch(e){console.error('slSaveToSheet error',e);}
 }
 async function slLoadFromSheet(){
   if(!amIsOnline||!amSpreadsheetId)return;
   try{
-    const res=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:amSpreadsheetId,range:'sell!A2:W1000'});
+    const res=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:amSpreadsheetId,range:'sell!A2:X1000'});
     const rows=res.result.values||[];
     if(rows.length===0)return;
-    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated'];
+    const cols=['id','name','cat','shares','sellPrice','buyPrice','date','account','memo','sellTotal','cost','gain','tax','net','sbiTradeKey','code','settlementDate','fee','broker','taxCostSource','taxBuyDate','margin','taxEstimated','marginKind'];
     const numKeys=new Set(['shares','sellPrice','buyPrice','sellTotal','cost','gain','tax','net','fee']);
     const boolKeys=new Set(['margin','taxEstimated']);
     slData=rows.filter(r=>r[0]).map(r=>{
@@ -16222,7 +16222,7 @@ function pnlCalcRealized(y1,m1,y2,m2){
     const acc=(typeof amAccounts!=='undefined'?amAccounts:[]).find(a=>sameSale(a,d));
     if(!pnlBrokerMatch({...d,broker:d.broker||(d.sbiTradeKey?'SBI証券':acc?.broker||''),note:d.memo||''}))return;
     const known=d.gain!==null&&d.gain!==undefined&&Number.isFinite(Number(d.gain)),cost=d.cost==null?null:Number(d.cost);
-    items.push({id:'sl-'+String(d.id).replace(/[^a-zA-Z0-9_-]/g,''),saleRecordId:d.id,source:'sell',name:d.name,cat:d.cat,gain:known?Number(d.gain):null,pct:known&&cost>0?Number(d.gain)/cost*100:null,soldTotal:Number(d.sellTotal)||0,costTotal:cost,shares:Number(d.shares)||0,costUnit:Number(d.buyPrice)||0,soldUnit:Number(d.sellPrice)||0,buyDate:d.taxBuyDate||'',soldDate:d.date||'',date:d.date||'日付未設定',code:d.code||pnlResolveCode(d.name),costPrice:Number(d.buyPrice)||0,isIndex:INDEX_CATS_SOLD.includes(d.cat),badge:known?'売却':'損益未確認',badgeColor:known?'#8e44ad':'#777',type:'realized',tax:d.tax,net:d.net,fee:d.fee});
+    items.push({id:'sl-'+String(d.id).replace(/[^a-zA-Z0-9_-]/g,''),saleRecordId:d.id,source:'sell',name:d.name,cat:d.cat,gain:known?Number(d.gain):null,pct:known&&cost>0?Number(d.gain)/cost*100:null,soldTotal:Number(d.sellTotal)||0,costTotal:cost,shares:Number(d.shares)||0,costUnit:Number(d.buyPrice)||0,soldUnit:Number(d.sellPrice)||0,buyDate:d.taxBuyDate||'',soldDate:d.date||'',date:d.date||'日付未設定',code:d.code||pnlResolveCode(d.name),costPrice:Number(d.buyPrice)||0,isIndex:INDEX_CATS_SOLD.includes(d.cat),badge:known?(d.marginKind?'信用'+d.marginKind:(d.margin?'信用返済売':'売却')):'損益未確認',badgeColor:known?'#8e44ad':'#777',type:'realized',tax:d.tax,net:d.net,fee:d.fee,marginKind:d.marginKind||(d.margin?'返済売':'')});
   });
   try{
     const accs=JSON.parse(localStorage.getItem('assetAccounts')||'[]');
@@ -16276,11 +16276,12 @@ function pnlRealizedDetailHtml(item){
     if(item.soldUnit>0)rows.push(['売却レート',unit(item.soldUnit)+'円/USD']);
     rows.push(['売却総額',yen(item.soldTotal)+'<span style="font-size:9px;opacity:0.7">（スワップ・手数料込）</span>']);
   }else{
+    const bb=item.marginKind==='返済買';
     if(item.shares>0)rows.push(['株数',item.shares.toLocaleString()+'株']);
-    if(item.costUnit>0)rows.push(['取得単価',unit(item.costUnit)+'円']);
-    rows.push(['取得総額',yen(item.costTotal)]);
-    if(item.soldUnit>0)rows.push(['売却単価',unit(item.soldUnit)+'円']);
-    rows.push(['売却総額',yen(item.soldTotal)]);
+    if(item.costUnit>0)rows.push([bb?'返済買単価':'取得単価',unit(item.costUnit)+'円']);
+    rows.push([bb?'買戻し金額':'取得総額',yen(item.costTotal)]);
+    if(item.soldUnit>0)rows.push([bb?'空売り単価':'売却単価',unit(item.soldUnit)+'円']);
+    rows.push([bb?'空売り金額':'売却総額',yen(item.soldTotal)]);
   }
   // 保有期間
   let period='';
@@ -17593,7 +17594,7 @@ function rbRenderHistory(){const el=document.getElementById('rb-history');if(!el
 function rbClearHistory(){if(!confirm('月次リバランス履歴をすべて削除しますか？'))return;localStorage.removeItem(RB_KEY);rbRenderHistory();}
 (function(){const s=rbLoadSettings();setTimeout(()=>{try{if(document.getElementById('rb-month-buy')&&s.buy!==undefined)document.getElementById('rb-month-buy').value=s.buy; if(document.getElementById('rb-min-cash')&&s.minCash!==undefined)document.getElementById('rb-min-cash').value=s.minCash;rbRender();}catch(e){}},1200);const base=window.amRender;if(typeof base==='function'&&!window.__rbAmWrapped){window.__rbAmWrapped=true;window.amRender=function(){const r=base.apply(this,arguments);try{rbRender();}catch(e){}return r;};}})();
 </script>
-<div id="sbiTradeModal" style="display:none;position:fixed;inset:0;background:#0008;z-index:10000;align-items:center;justify-content:center"><div style="background:var(--bg);color:var(--text);padding:20px;border-radius:14px;width:min(900px,94vw);max-height:90vh;overflow:auto"><button class="btn-sm" style="float:right" onclick="document.getElementById('sbiTradeModal').style.display='none'">閉じる</button><h2>SBI国内株式 売買履歴（現物・信用買い）</h2><div style="font-size:12px;color:var(--text3)">実CSV・譲渡益税明細対応版 2026-10-14 ／投資信託の行は除外表示</div><p style="font-size:12px">約定履歴CSVで売却を登録し、譲渡益税明細CSVで取得費・確定損益を補完できます。2つのCSVを同時に選択しても、順番が逆でも原価が付きます。NISA分は譲渡益税明細の対象外です。過去分は「履歴だけ補完」で取り込み、その後に最新の保有CSVを取り込んでください。取得費のない過去分の損益は未確認として保存します。預かり金は自動加算しません。</p><input type="file" accept=".csv,.tsv,.txt" multiple onchange="sbiTradeFile(event)"><p style="font-size:12px">当日約定一覧は見出しと表を一緒にコピーしてください。結合セルで銘柄コードや取引区分が欠ける場合は、下記の見出し形式に整えてください（画像は対象外）。</p><textarea id="sbiTradeText" style="width:100%;height:160px;box-sizing:border-box" placeholder="銘柄コード&#9;銘柄名&#9;取引&#9;預り区分&#9;約定日&#9;受渡日&#9;株数&#9;平均約定単価&#9;手数料&#9;譲渡益税&#9;受渡金額"></textarea><p><select id="sbiTradeMode"><option value="history">過去分を含め履歴だけ補完（推奨）</option><option value="balance">基準日より後の売買を保有残高へ反映</option></select> <button class="btn-accent" onclick="sbiTradePreview()">確認</button></p><details><summary>保有残高の自動反映を設定</summary><p style="font-size:12px">現在の残高がこの日までの売買を反映済みであることを確認して保存。基準日の翌日以降の買付と売却を漏れなく取り込みます。新しい保有CSVを取り込んだ後は基準を保存し直してください。基準日に未反映の取引がある場合は使用しないでください。</p><input type="date" id="sbiTradeBaseDate"><button class="btn-sm" onclick="sbiTradeBaseline()">現在の残高を基準として保存</button></details><p><button class="btn-sm" onclick="sbiTradeExport()">取引台帳・残高バックアップ</button></p><div id="sbiTradeResult" style="white-space:pre-wrap;overflow:auto"></div></div></div>
+<div id="sbiTradeModal" style="display:none;position:fixed;inset:0;background:#0008;z-index:10000;align-items:center;justify-content:center"><div style="background:var(--bg);color:var(--text);padding:20px;border-radius:14px;width:min(900px,94vw);max-height:90vh;overflow:auto"><button class="btn-sm" style="float:right" onclick="document.getElementById('sbiTradeModal').style.display='none'">閉じる</button><h2>SBI国内株式 売買履歴（現物・信用返済売・信用返済買）</h2><div style="font-size:12px;color:var(--text3)">実CSV・譲渡益税明細対応版 2026-10-14 ／投資信託の行は除外表示</div><p style="font-size:12px">約定履歴CSVで売却・信用決済（返済売・返済買）を登録し、譲渡益税明細CSVで取得費・確定損益を補完できます。信用返済買（空売りの買い戻し）の損益も確定損益に含めます。2つのCSVを同時に選択しても、順番が逆でも原価が付きます。NISA分は譲渡益税明細の対象外です。過去分は「履歴だけ補完」で取り込み、その後に最新の保有CSVを取り込んでください。取得費のない過去分の損益は未確認として保存します。預かり金は自動加算しません。</p><input type="file" accept=".csv,.tsv,.txt" multiple onchange="sbiTradeFile(event)"><p style="font-size:12px">当日約定一覧は見出しと表を一緒にコピーしてください。結合セルで銘柄コードや取引区分が欠ける場合は、下記の見出し形式に整えてください（画像は対象外）。</p><textarea id="sbiTradeText" style="width:100%;height:160px;box-sizing:border-box" placeholder="銘柄コード&#9;銘柄名&#9;取引&#9;預り区分&#9;約定日&#9;受渡日&#9;株数&#9;平均約定単価&#9;手数料&#9;譲渡益税&#9;受渡金額"></textarea><p><select id="sbiTradeMode"><option value="history">過去分を含め履歴だけ補完（推奨）</option><option value="balance">基準日より後の売買を保有残高へ反映</option></select> <button class="btn-accent" onclick="sbiTradePreview()">確認</button></p><details><summary>保有残高の自動反映を設定</summary><p style="font-size:12px">現在の残高がこの日までの売買を反映済みであることを確認して保存。基準日の翌日以降の買付と売却を漏れなく取り込みます。新しい保有CSVを取り込んだ後は基準を保存し直してください。基準日に未反映の取引がある場合は使用しないでください。</p><input type="date" id="sbiTradeBaseDate"><button class="btn-sm" onclick="sbiTradeBaseline()">現在の残高を基準として保存</button></details><p><button class="btn-sm" onclick="sbiTradeExport()">取引台帳・残高バックアップ</button></p><div id="sbiTradeResult" style="white-space:pre-wrap;overflow:auto"></div></div></div>
 <script>
 // SBI domestic cash trades: historical imports never decrement current holdings.
 const SBI_TRADE_STATE='indexSbiTrades_v1';
@@ -17607,13 +17608,13 @@ function sbiTradeCells(text){const sep=text.includes('\t')?'\t':',';const rows=[
 function sbiTradeParse(text){
  const rows=sbiTradeCells(text.replace(/^\uFEFF/,'')),clean=s=>s.replace(/[\s　]/g,'');
  const h=rows.findIndex(r=>r.some(x=>/約定日/.test(x))&&r.some(x=>/取引|売買/.test(x))&&r.some(x=>/数量|株数/.test(x)));
- if(h<0)throw Error('表の見出しを含めて貼り付けてください。国内株式の約定履歴CSVに対応しています（現物と信用買いの返済売り）');
+ if(h<0)throw Error('表の見出しを含めて貼り付けてください。国内株式の約定履歴CSVに対応しています（現物・信用返済売・信用返済買）');
  const head=rows[h].map(clean),col=(re)=>head.findIndex(x=>re.test(x));
  const ix={code:col(/銘柄コード|^コード$/),name:col(/銘柄名|^銘柄$/),date:col(/約定日/),settle:col(/^受渡日$/),side:col(/取引|売買/),account:col(/預り|預かり|口座/),shares:col(/数量|株数/),price:col(/約定単価|平均約定単価/),fee:col(/手数料/),tax:col(/譲渡益税|譲渡税|^税額$/),net:col(/受渡金額/),cost:col(/取得金額|取得費/)};
  if(ix.price<0)throw Error('約定単価の列が見つかりません');
  const num=v=>{if(v==null||/^\s*(?:--|—|-)?\s*$/.test(v))return null;const n=Number(String(v).replace(/[,，円￥¥\s]/g,''));return Number.isFinite(n)?n:null;};
  const trades=[],errors=[],excluded=[];
- rows.slice(h+1).forEach((r,i)=>{const get=k=>ix[k]<0?'':r[ix[k]]||'',side=get('side');if(!/売|買/.test(side))return;let margin='';if(/現引|現渡/.test(side)){excluded.push(`行${h+i+2}: 現引・現渡（対象外）`);return;}if(/信用|返済/.test(side)){if(/返済/.test(side)&&/売/.test(side))margin='msell';else if(!/返済/.test(side)&&/買/.test(side))margin='mbuy';else{excluded.push(`行${h+i+2}: 信用売り・返済買い（対象外）`);return;}}
+ rows.slice(h+1).forEach((r,i)=>{const get=k=>ix[k]<0?'':r[ix[k]]||'',side=get('side');if(!/売|買/.test(side))return;let margin='';if(/現引|現渡/.test(side)){excluded.push(`行${h+i+2}: 現引・現渡（対象外）`);return;}if(/信用|返済|空売|信返|信新規/.test(side)){const repay=/返済|信返/.test(side);if(repay&&/買/.test(side))margin='mbuyback';else if(repay&&/売/.test(side))margin='msell';else if(/買/.test(side))margin='mbuy';else if(/売/.test(side))margin='mshort';else{excluded.push(`行${h+i+2}: 信用取引の区分を判定できません（対象外）`);return;}}
  if(/投信|投資信託/.test(side)){excluded.push(`行${h+i+2}: ${get('name')}（投資信託はこの売買履歴取り込みの対象外）`);return;}
  const name=get('name'),combined=name.match(/(?:^|\s|[（(])([0-9]{4}|[0-9]{3}[A-Z])(?:$|\s|[）)])/i),code=sbiNormCode(get('code')||(combined&&combined[1])||'');
  if(r.length!==head.length){errors.push(`行${h+i+2}: 列数が見出しと一致しません（見出し ${head.length}／行 ${r.length}）`);return;}
@@ -17643,25 +17644,37 @@ function mgPickByCost(q,need,targetCost){
  return best;
 }
 // 信用買い（建玉→返済売り）を台帳全体で照合し、売却タブ用の確定損益レコードを作る。CSVに決済損益がある場合はSBIの照合に合わせ、無い場合は当日建玉を優先し、残りは古い建玉から（FIFO）。買方金利は約定履歴に無いため未反映。
-function sbiMarginRealized(trades,sales){
- const mt=trades.filter(t=>t.side==='mbuy'||t.side==='msell');if(!mt.length)return{added:[],updated:[],skipped:0};
- const sorted=[...mt].sort((a,b)=>a.date.localeCompare(b.date)||((a.side==='mbuy'?0:1)-(b.side==='mbuy'?0:1)));
+function sbiMarginRealized(trades,sales,taxTrades){
+ const mt=trades.filter(t=>['mbuy','msell','mshort','mbuyback'].includes(t.side));if(!mt.length)return{added:[],updated:[],skipped:0};
+ const taxByKey=new Map((taxTrades||[]).map(x=>[x.key,x]));
+ const order={mbuy:0,mshort:0,msell:1,mbuyback:1};
+ const sorted=[...mt].sort((a,b)=>a.date.localeCompare(b.date)||(order[a.side]-order[b.side]));
  const queues=new Map(),added=[],updated=[];let skipped=0;
  for(const t of sorted){
-  const k=t.code+'|'+t.account;
-  if(t.side==='mbuy'){if(!queues.has(k))queues.set(k,[]);queues.get(k).push({shares:t.shares,price:t.price,fee:t.fee||0,date:t.date});continue;}
-  const q=queues.get(k)||[];let need=t.shares,cost=0;
-  const consume=lot=>{const use=Math.min(need,lot.shares);cost+=use*lot.price+(lot.fee||0)*(use/lot.shares);lot.shares-=use;need-=use;};
+  const isShort=t.side==='mshort'||t.side==='mbuyback';
+  const k=t.code+'|'+t.account+'|'+(isShort?'S':'L');
+  if(t.side==='mbuy'||t.side==='mshort'){if(!queues.has(k))queues.set(k,[]);queues.get(k).push({shares:t.shares,price:t.price,fee:t.fee||0,date:t.date});continue;}
+  const q=queues.get(k)||[];let need=t.shares,openAmt=0,openFee=0;
+  const consume=lot=>{const use=Math.min(need,lot.shares);openAmt+=use*lot.price;openFee+=(lot.fee||0)*(use/lot.shares);lot.shares-=use;need-=use;};
   let picked=false;
-  if(t.net!=null){const plan=mgPickByCost(q,t.shares,t.shares*t.price-(t.fee||0)-t.net);if(plan){for(const p of plan){cost+=p.use*p.lot.price+(p.lot.fee||0)*(p.use/p.lot.shares);p.lot.shares-=p.use;need-=p.use;}picked=true;}}
+  // CSVの決済損益(t.net)が税引前損益として読める場合は、建代金が一致する建玉の組み合わせを選ぶ
+  if(t.net!=null){const target=t.side==='msell'?t.shares*t.price-(t.fee||0)-t.net:t.shares*t.price+(t.fee||0)+t.net;const plan=mgPickByCost(q,t.shares,target);if(plan){for(const p of plan){openAmt+=p.use*p.lot.price;openFee+=(p.lot.fee||0)*(p.use/p.lot.shares);p.lot.shares-=p.use;need-=p.use;}picked=true;}}
   if(!picked){for(const lot of q)if(need>0&&lot.date===t.date&&lot.shares>0)consume(lot);
   for(const lot of q)if(need>0&&lot.shares>0)consume(lot);}
   for(let i=q.length-1;i>=0;i--)if(q[i].shares<=0)q.splice(i,1);
-  const full=need<=0,gross=t.shares*t.price,gain=full?gross-(t.fee||0)-cost:null;
-  const taxCsv=t.tax,estTax=(gain!=null&&gain>0&&t.account==='特定')?Math.round(gain*0.20315):null,tax=taxCsv!=null?taxCsv:estTax,net=t.net!=null?t.net:(tax!=null?gross-(t.fee||0)-tax:null);
+  const full=need<=0,closeAmt=t.shares*t.price;
+  // 返済売: sellTotal=売却金額, cost=建代金 / 返済買: sellTotal=空売り金額, cost=買戻し金額（費用込）
+  let sellTotal,cost,gain,sellPrice,buyPrice;
+  if(t.side==='msell'){sellTotal=closeAmt;cost=full?openAmt+openFee:null;gain=full?closeAmt-(t.fee||0)-cost:null;sellPrice=t.price;buyPrice=full?cost/t.shares:0;}
+  else{sellTotal=full?openAmt:null;cost=closeAmt+(t.fee||0)+openFee;gain=full?openAmt-cost:null;sellPrice=full?openAmt/t.shares:0;buyPrice=cost/t.shares;}
+  const storedTax=taxByKey.get(t.key);
+  if(storedTax){cost=storedTax.cost;gain=storedTax.gain;sellTotal=t.side==='mbuyback'?storedTax.total:storedTax.total+storedTax.fee;sellPrice=t.side==='mbuyback'?storedTax.total/t.shares:storedTax.price;buyPrice=cost/t.shares;}
+  const taxCsv=t.tax,estTax=(gain!=null&&gain>0&&t.account==='特定')?Math.round(gain*0.20315):null,tax=taxCsv!=null?taxCsv:estTax;
+  const net=t.net!=null?t.net:(tax!=null&&gain!=null?gain-tax:null);
+  const marginKind=t.side==='mbuyback'?'返済買':'返済売';
   const ex=sales.find(d=>d.sbiTradeKey===t.key);
-  if(ex){if(gain!=null&&(ex.gain==null||ex.gain!==gain||ex.cost!==cost))updated.push({key:t.key,cost,buyPrice:cost/t.shares,gain,tax,net});else skipped++;continue;}
-  added.push({id:slUID(),name:t.name||t.code,code:t.code,cat:'個別株',shares:t.shares,sellPrice:t.price,buyPrice:full?cost/t.shares:0,date:t.date,account:t.account.startsWith('NISA')?'NISA':t.account,memo:'SBI約定履歴（信用買い返済売り）。返済は当日建玉を優先し、残りは古い建玉から照合。買方金利は未反映。'+(estTax!=null&&taxCsv==null?'税額は利益×20.315%の概算（特定口座の源泉徴収想定）。':'')+(full?'':'建玉の約定履歴が不足のため確定損益は未確認。'),sellTotal:gross,cost:full?cost:null,gain,tax,net,taxEstimated:taxCsv==null&&estTax!=null,sbiTradeKey:t.key,settlementDate:t.settle,fee:t.fee,broker:'SBI証券',margin:true});
+  if(ex){if(gain!=null&&(ex.gain==null||ex.gain!==gain||ex.cost!==cost||ex.marginKind!==marginKind||ex.sellTotal!==sellTotal))updated.push({key:t.key,cost,buyPrice,gain,tax,net,sellTotal,sellPrice,marginKind});else skipped++;continue;}
+  added.push({id:slUID(),name:t.name||t.code,code:t.code,cat:'個別株',shares:t.shares,sellPrice,buyPrice,date:t.date,account:t.account.startsWith('NISA')?'NISA':t.account,memo:'SBI約定履歴（信用'+marginKind+'）。決済は当日建玉を優先し、残りは古い建玉から照合。金利・貸株料・逆日歩は未反映。'+(storedTax?'SBI譲渡益税明細の損益金額で確認済み。':'')+(estTax!=null&&taxCsv==null?'税額は利益×20.315%の概算（特定口座の源泉徴収想定）。':'')+(full?'':'建玉の約定履歴が不足のため確定損益は未確認。'),sellTotal,cost:full||storedTax?cost:null,gain,tax,net,taxEstimated:taxCsv==null&&estTax!=null,sbiTradeKey:t.key,settlementDate:t.settle,fee:t.fee,broker:'SBI証券',margin:true,marginKind});
  }
  return {added,updated,skipped};
 }
@@ -17670,16 +17683,18 @@ function sbiMarginRealized(trades,sales){
 // ============================================================
 function mgMatch(){
  let trades=[];try{trades=sbiTradeState().trades||[];}catch(e){}
- const mt=trades.filter(t=>t.side==='mbuy'||t.side==='msell');
- const sorted=[...mt].sort((a,b)=>a.date.localeCompare(b.date)||((a.side==='mbuy'?0:1)-(b.side==='mbuy'?0:1)));
+ const mt=trades.filter(t=>['mbuy','msell','mshort','mbuyback'].includes(t.side));
+ const order={mbuy:0,mshort:0,msell:1,mbuyback:1};
+ const sorted=[...mt].sort((a,b)=>a.date.localeCompare(b.date)||(order[a.side]-order[b.side]));
  const queues=new Map(),open=[],closedInfo=new Map();
  for(const t of sorted){
-  const k=t.code+'|'+t.account;
-  if(t.side==='mbuy'){if(!queues.has(k))queues.set(k,[]);queues.get(k).push({code:t.code,name:t.name||t.code,account:t.account,shares:t.shares,price:t.price,fee:t.fee||0,date:t.date});continue;}
+  const isShort=t.side==='mshort'||t.side==='mbuyback';
+  const k=t.code+'|'+t.account+'|'+(isShort?'S':'L');
+  if(t.side==='mbuy'||t.side==='mshort'){if(!queues.has(k))queues.set(k,[]);queues.get(k).push({code:t.code,name:t.name||t.code,account:t.account,shares:t.shares,price:t.price,fee:t.fee||0,date:t.date,short:isShort});continue;}
   const q=queues.get(k)||[];let need=t.shares;const used=[];
   const consume=lot=>{const use=Math.min(need,lot.shares);if(use>0){used.push({date:lot.date,shares:use,price:lot.price});lot.shares-=use;need-=use;}};
   let picked=false;
-  if(t.net!=null){const plan=mgPickByCost(q,t.shares,t.shares*t.price-(t.fee||0)-t.net);if(plan){for(const p of plan){if(p.use>0)used.push({date:p.lot.date,shares:p.use,price:p.lot.price});p.lot.shares-=p.use;need-=p.use;}picked=true;}}
+  if(t.net!=null){const plan=mgPickByCost(q,t.shares,t.side==='msell'?t.shares*t.price-(t.fee||0)-t.net:t.shares*t.price+(t.fee||0)+t.net);if(plan){for(const p of plan){if(p.use>0)used.push({date:p.lot.date,shares:p.use,price:p.lot.price});p.lot.shares-=p.use;need-=p.use;}picked=true;}}
   if(!picked){for(const lot of q)if(need>0&&lot.date===t.date&&lot.shares>0)consume(lot);
   for(const lot of q)if(need>0&&lot.shares>0)consume(lot);}
   closedInfo.set(t.key,{used,unmatched:need});
@@ -17699,15 +17714,15 @@ function mgEnsureRealized(){
  try{
   if(typeof slData==='undefined'||typeof sbiTradeState!=='function'||typeof sbiMarginRealized!=='function')return;
   const trades=sbiTradeState().trades||[];
-  if(!trades.some(t=>t.side==='msell'))return;
+  if(!trades.some(t=>t.side==='msell'||t.side==='mbuyback'))return;
   // シート往復で margin フラグが落ちた既存レコードを修復する（キーが返済売りと一致するものが対象）
-  const msellKeys=new Set(trades.filter(t=>t.side==='msell').map(t=>t.key));
+  const kindByKey=new Map(trades.filter(t=>t.side==='msell'||t.side==='mbuyback').map(t=>[t.key,t.side==='mbuyback'?'返済買':'返済売']));
   let flagFixed=false;
-  slData.forEach(d=>{if(d.sbiTradeKey&&msellKeys.has(d.sbiTradeKey)&&!d.margin){d.margin=true;flagFixed=true;}});
-  const mr=sbiMarginRealized(trades,slData);
+  slData.forEach(d=>{const mk=d.sbiTradeKey&&kindByKey.get(d.sbiTradeKey);if(mk&&(!d.margin||d.marginKind!==mk)){d.margin=true;d.marginKind=mk;flagFixed=true;}});
+  const mr=sbiMarginRealized(trades,slData,sbiTradeState().taxTrades||[]);
   if(!mr.added.length&&!mr.updated.length){if(flagFixed){if(typeof slSaveData==='function')slSaveData();if(typeof slRender==='function')slRender();}return;}
   mr.added.forEach(d=>slData.push(d));
-  mr.updated.forEach(u=>{const d=slData.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
+  mr.updated.forEach(u=>{const d=slData.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.sellTotal=u.sellTotal;d.sellPrice=u.sellPrice;d.margin=true;d.marginKind=u.marginKind;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
   if(typeof slSaveData==='function')slSaveData();
   if(typeof slSaveToSheet==='function')slSaveToSheet();
   if(typeof slRender==='function')slRender();
@@ -17730,7 +17745,7 @@ function mgRender(){
  const holdDays=d=>{const info=d.sbiTradeKey?closedInfo.get(d.sbiTradeKey):null;if(!info||!info.used.length)return null;const tot=info.used.reduce((s,u)=>s+u.shares,0);if(tot<=0)return null;return info.used.reduce((s,u)=>s+mgDays(u.date,d.date)*u.shares,0)/tot;};
  for(const d of known){const h=holdDays(d);if(h!=null){holdSum+=h;holdCnt++;}}
  let unreal=0,unrealKnown=0,noPrice=0;
- const openRows=open.map(lot=>{const p=prices[String(lot.code).toUpperCase()];const days=Math.max(0,mgDays(lot.date,today));const interest=Math.round(lot.shares*lot.price*0.028*days/365);let u=null;if(p){u=(p-lot.price)*lot.shares;unreal+=u;unrealKnown++;}else noPrice++;return{lot,p,days,interest,u,expiry:mgAddMonths(lot.date,6)};});
+ const openRows=open.map(lot=>{const p=prices[String(lot.code).toUpperCase()];const days=Math.max(0,mgDays(lot.date,today));const interest=lot.short?0:Math.round(lot.shares*lot.price*0.028*days/365);let u=null;if(p){u=(lot.short?lot.price-p:p-lot.price)*lot.shares;unreal+=u;unrealKnown++;}else noPrice++;return{lot,p,days,interest,u,expiry:mgAddMonths(lot.date,6)};});
  const card=(label,val,sub)=>`<div style="background:var(--bg2);border:0.5px solid var(--border);border-radius:10px;padding:12px 14px"><div style="font-size:11px;color:var(--text3)">${label}</div><div style="font-size:19px;font-weight:700;margin-top:2px">${val}</div><div style="font-size:11px;color:var(--text3);margin-top:2px">${sub}</div></div>`;
  const bigCard=(label,val,sub)=>`<div style="background:var(--bg2);border:2px solid var(--accent);border-radius:10px;padding:12px 14px"><div style="font-size:12px;color:var(--accent);font-weight:700">${label}</div><div style="font-size:26px;font-weight:800;margin-top:2px">${val}</div><div style="font-size:11px;color:var(--text3);margin-top:2px">${sub}</div></div>`;
  sumEl.innerHTML=
@@ -17739,16 +17754,16 @@ function mgRender(){
  +card('受渡金額の合計',netKnown.length?mgYen(netSum):'—',netKnown.length?'実際に動いた現金 '+netKnown.length+'件の合計（儲けとは別）':'受渡金額が未取込')
  +card('決済回数・勝率',known.length?known.length+'件・'+Math.round(wins/known.length*100)+'%':'—',holdCnt?'平均保有 '+(holdSum/holdCnt).toFixed(1)+'日':'保有日数は未集計')
  +card('建玉の含み損益',unrealKnown?mgYen(unreal):'—',open.length+'口・'+open.reduce((s,l)=>s+l.shares,0)+'株'+(noPrice?'／現在値なし '+noPrice+'口':''));
- if(!openRows.length){openEl.innerHTML='<h3 style="font-size:14px;margin:16px 0 8px">建玉（未決済）</h3><div style="color:var(--text3);font-size:13px">未決済の信用買い建玉はありません。</div>';}
+ if(!openRows.length){openEl.innerHTML='<h3 style="font-size:14px;margin:16px 0 8px">建玉（未決済）</h3><div style="color:var(--text3);font-size:13px">未決済の信用建玉はありません。</div>';}
  else{
-  openEl.innerHTML='<h3 style="font-size:14px;margin:16px 0 8px">建玉（未決済）</h3><div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr><th style="text-align:left">銘柄</th><th>建日</th><th>建単価</th><th>株数</th><th>現在値</th><th>評価損益</th><th>経過</th><th>金利概算</th><th>期限目安</th></tr>'
-  +openRows.map(r=>`<tr><td style="text-align:left">${sbiTradeEsc(r.lot.name)} ${sbiTradeEsc(r.lot.code)}</td><td>${r.lot.date}</td><td>${Number(r.lot.price).toLocaleString()}</td><td>${r.lot.shares}</td><td>${r.p?Number(r.p).toLocaleString():'—'}</td><td style="color:${r.u==null?'inherit':r.u>=0?'#4ade80':'#f87171'}">${r.u==null?'現在値なし':mgSigned(r.u)}</td><td>${r.days}日</td><td>¥${r.interest.toLocaleString()}</td><td>${r.expiry}</td></tr>`).join('')+'</table></div>';
+  openEl.innerHTML='<h3 style="font-size:14px;margin:16px 0 8px">建玉（未決済）</h3><div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr><th style="text-align:left">銘柄</th><th>区分</th><th>建日</th><th>建単価</th><th>株数</th><th>現在値</th><th>評価損益</th><th>経過</th><th>金利概算</th><th>期限目安</th></tr>'
+  +openRows.map(r=>`<tr><td style="text-align:left">${sbiTradeEsc(r.lot.name)} ${sbiTradeEsc(r.lot.code)}</td><td>${r.lot.short?'売建':'買建'}</td><td>${r.lot.date}</td><td>${Number(r.lot.price).toLocaleString()}</td><td>${r.lot.shares}</td><td>${r.p?Number(r.p).toLocaleString():'—'}</td><td style="color:${r.u==null?'inherit':r.u>=0?'#4ade80':'#f87171'}">${r.u==null?'現在値なし':mgSigned(r.u)}</td><td>${r.days}日</td><td>¥${r.interest.toLocaleString()}</td><td>${r.expiry}</td></tr>`).join('')+'</table></div>';
  }
  const closedSorted=[...closed].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
- if(!closedSorted.length){closedEl.innerHTML='<h3 style="font-size:14px;margin:18px 0 8px">決済履歴（返済売り）</h3><div style="color:var(--text3);font-size:13px">返済売りの記録はまだありません。</div>';}
+ if(!closedSorted.length){closedEl.innerHTML='<h3 style="font-size:14px;margin:18px 0 8px">決済履歴（返済売り・返済買い）</h3><div style="color:var(--text3);font-size:13px">信用決済の記録はまだありません。</div>';}
  else{
-  closedEl.innerHTML='<h3 style="font-size:14px;margin:18px 0 8px">決済履歴（返済売り）</h3><div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr><th style="text-align:left">銘柄</th><th>返済日</th><th>建単価</th><th>返済単価</th><th>株数</th><th>損益（税引前）</th><th>税金</th><th>受渡金額</th><th>保有</th></tr>'
-  +closedSorted.map(d=>{const h=holdDays(d);return `<tr><td style="text-align:left">${sbiTradeEsc(d.name||d.code)} ${sbiTradeEsc(d.code||'')}</td><td>${d.date||''}</td><td>${d.cost!=null?Number(d.buyPrice).toLocaleString():'—'}</td><td>${Number(d.sellPrice).toLocaleString()}</td><td>${d.shares}</td><td style="color:${d.gain==null?'inherit':d.gain>=0?'#4ade80':'#f87171'}">${d.gain==null?'未確認':mgSigned(Number(d.gain))}</td><td>${d.tax==null?'—':'¥'+Number(d.tax).toLocaleString()}${d.taxEstimated?'（概算）':''}</td><td>${d.net==null?'—':mgYen(Number(d.net))}</td><td>${h==null?'—':Math.round(h)+'日'}</td></tr>`;}).join('')+'</table></div>';
+  closedEl.innerHTML='<h3 style="font-size:14px;margin:18px 0 8px">決済履歴（返済売り・返済買い）</h3><div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr><th style="text-align:left">銘柄</th><th>区分</th><th>決済日</th><th>建単価</th><th>決済単価</th><th>株数</th><th>損益（税引前）</th><th>税金</th><th>受渡金額</th><th>保有</th></tr>'
+  +closedSorted.map(d=>{const h=holdDays(d),bb=d.marginKind==='返済買';return `<tr><td style="text-align:left">${sbiTradeEsc(d.name||d.code)} ${sbiTradeEsc(d.code||'')}</td><td>信用${bb?'返済買':'返済売'}</td><td>${d.date||''}</td><td>${bb?Number(d.sellPrice).toLocaleString():(d.cost!=null?Number(d.buyPrice).toLocaleString():'—')}</td><td>${bb?Number(d.buyPrice).toLocaleString():Number(d.sellPrice).toLocaleString()}</td><td>${d.shares}</td><td style="color:${d.gain==null?'inherit':d.gain>=0?'#4ade80':'#f87171'}">${d.gain==null?'未確認':mgSigned(Number(d.gain))}</td><td>${d.tax==null?'—':'¥'+Number(d.tax).toLocaleString()}${d.taxEstimated?'（概算）':''}</td><td>${d.net==null?'—':mgYen(Number(d.net))}</td><td>${h==null?'—':Math.round(h)+'日'}</td></tr>`;}).join('')+'</table></div>';
  }
  const byCode=new Map();
  for(const d of known){const k=(d.name||d.code)+' '+d.code;if(!byCode.has(k))byCode.set(k,{gain:0,cnt:0});const e=byCode.get(k);e.gain+=Number(d.gain||0);e.cnt++;}
@@ -17761,7 +17776,7 @@ function mgRender(){
  agg+='<h3 style="font-size:14px;margin:18px 0 8px">月別の実現損益（税引前）</h3>';
  agg+=months.length?months.map(([m,v])=>`<div style="display:flex;align-items:center;gap:8px;font-size:12px;margin:4px 0"><span style="width:64px;color:var(--text3)">${m}</span><div style="flex:1;background:var(--bg2);border-radius:4px;height:14px"><div style="width:${Math.round(Math.abs(v)/maxAbs*100)}%;height:14px;border-radius:4px;background:${v>=0?'#4ade80':'#f87171'}"></div></div><b style="width:110px;text-align:right;color:${v>=0?'#4ade80':'#f87171'}">${mgSigned(v)}</b></div>`).join(''):'<div style="color:var(--text3);font-size:13px">集計できる決済がありません。</div>';
  aggEl.innerHTML=agg;
- noteEl.innerHTML='<div style="font-size:11px;color:var(--text3);line-height:1.7;margin-top:14px">注：買い建てのみ対象（信用売り・返済買いは取込対象外）。「受渡金額の合計」は実際に受け渡された現金の合計で、「実現損益（税引前）」＝計算上の儲けとは別物です。税金は勝ち負けを通算して決まり還付があるため、受渡金額の合計が実現損益を上回ることがあります。建玉と返済の対応付けは約定履歴取込と同じ方式（当日建玉を優先し、残りは古い建玉から）で、SBIの指定方法（一括指定・評価益順など）と異なる場合、口別の損益がSBI表示とずれることがあります。金利概算は建代金×年2.80%×経過日数÷365（約定日ベース）の目安で、実際の金利は受渡日ベースで計算されます。期限目安は一般信用（6か月）前提の建日+6か月です。現在値は現物保有の株価を使用します（現物を持っていない銘柄は表示されません）。税金は売却タブの記録どおり（概算表示のものは利益×20.315%）。</div>';
+ noteEl.innerHTML='<div style="font-size:11px;color:var(--text3);line-height:1.7;margin-top:14px">注：信用買い（返済売り）と信用売り（返済買い）の両方を対象とし、決済損益は確定損益・売却タブにも含めます。売建の金利・貸株料・逆日歩は概算に入れていません。「受渡金額の合計」は実際に受け渡された現金の合計で、「実現損益（税引前）」＝計算上の儲けとは別物です。税金は勝ち負けを通算して決まり還付があるため、受渡金額の合計が実現損益を上回ることがあります。建玉と返済の対応付けは約定履歴取込と同じ方式（当日建玉を優先し、残りは古い建玉から）で、SBIの指定方法（一括指定・評価益順など）と異なる場合、口別の損益がSBI表示とずれることがあります。金利概算は建代金×年2.80%×経過日数÷365（約定日ベース）の目安で、実際の金利は受渡日ベースで計算されます。期限目安は一般信用（6か月）前提の建日+6か月です。現在値は現物保有の株価を使用します（現物を持っていない銘柄は表示されません）。税金は売却タブの記録どおり（概算表示のものは利益×20.315%）。</div>';
 }
 function sbiTradeEsc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function sbiTradeMatch(t,a){return String(a.broker||'')==='SBI証券'&&String(a.code||'').toUpperCase()===t.code&&sbiTradeAccount(a.account||a.accountType||(a.nisaType==='growth'?'NISA成長':a.nisaType==='tsumitate'?'NISAつみたて':a.note||'特定'))===t.account;}
@@ -17769,18 +17784,22 @@ function sbiSameName(a,b){const n=v=>String(v||'').replace(/[\s　]/g,'').replac
 function sbiTradeLegacy(t,sales){return (sales||slData).filter(d=>!d.margin&&sbiNormDate(d.date)===t.date&&Number(d.shares)===t.shares&&Math.abs(Number(d.sellPrice)-t.price)<=0.51&&sbiTradeAccount(d.account)===t.account&&(sbiNormCode(d.code)===t.code||sbiSameName(d.name,t.name))&&(!d.broker||d.broker==='SBI証券'));}
 // 譲渡益税明細(t:特定口座)と売却記録(d)の照合。段階的に緩めるが、同段階で複数候補なら曖昧として付けない。
 function sbiTaxMatchSale(t,sales){
- const cand=(sales||[]).filter(d=>!d.margin&&sbiTradeAccount(d.account)==='特定'&&(!d.broker||d.broker==='SBI証券')&&(sbiNormCode(d.code)===t.code||sbiSameName(d.name,t.name)));
- const gross=t.total+t.fee,totalOk=d=>{const st=Number(d.sellTotal);return Number.isFinite(st)&&st>0?Math.abs(st-gross)<=Math.max(2,t.shares*1):Math.abs(Number(d.sellPrice)-t.price)<=0.51;};
+ const exact=(sales||[]).find(d=>d.sbiTradeKey&&d.sbiTradeKey===t.key);
+ if(exact)return{match:exact,ambiguous:false};
+ const kindOk=d=>t.side==='mbuyback'?(d.margin&&d.marginKind==='返済買'):t.side==='msell'?(d.margin&&d.marginKind!=='返済買'):!d.margin;
+ const cand=(sales||[]).filter(d=>kindOk(d)&&sbiTradeAccount(d.account)==='特定'&&(!d.broker||d.broker==='SBI証券')&&(sbiNormCode(d.code)===t.code||sbiSameName(d.name,t.name)));
+ const gross=t.side==='mbuyback'?t.total:t.total+t.fee,expSellPrice=t.side==='mbuyback'?t.total/t.shares:t.price;
+ const totalOk=d=>{const st=Number(d.sellTotal);return Number.isFinite(st)&&st>0?Math.abs(st-gross)<=Math.max(2,t.shares*1):Math.abs(Number(d.sellPrice)-expSellPrice)<=0.51;};
  const tiers=[
   d=>sbiNormDate(d.date)===t.date&&Number(d.shares)===t.shares&&totalOk(d),
   d=>sbiNormDate(d.date)===t.date&&Number(d.shares)===t.shares,
   d=>(sbiNormDate(d.settlementDate)===t.date||sbiNormDate(d.date)===t.settle)&&Number(d.shares)===t.shares&&totalOk(d),
-  d=>sbiNormDate(d.date)===t.date&&totalOk(d)&&Math.abs(Number(d.sellPrice)-t.price)<=0.51
+  d=>sbiNormDate(d.date)===t.date&&totalOk(d)&&Math.abs(Number(d.sellPrice)-expSellPrice)<=0.51
  ];
  for(const f of tiers){const m=cand.filter(f);if(m.length===1)return{match:m[0],ambiguous:false};if(m.length>1)return{match:null,ambiguous:true,candidates:m.length};}
  return{match:null,ambiguous:false};
 }
-function sbiStoredTaxFor(t,st){const list=(st&&st.taxTrades)||[];const m=list.filter(x=>x.code===t.code&&x.date===t.date&&Number(x.shares)===t.shares&&Math.abs(Number(x.price)-t.price)<=0.51);return m.length===1?m[0]:null;}
+function sbiStoredTaxFor(t,st){const list=(st&&st.taxTrades)||[];const m=list.filter(x=>x.code===t.code&&x.date===t.date&&(x.side||'sell')===t.side&&Number(x.shares)===t.shares&&Math.abs(Number(x.price)-t.price)<=0.51);return m.length===1?m[0]:null;}
 function sbiSplitInputs(text){
  const lines=String(text||'').split(/\r?\n/),starts=[];
  lines.forEach((ln,i)=>{const isTax=/取得\/新規金額/.test(ln)&&/損益金額\/徴収額/.test(ln);const isTrade=!isTax&&/約定日/.test(ln)&&/取引|売買/.test(ln)&&/数量|株数/.test(ln);if(isTax||isTrade)starts.push({i,kind:isTax?'tax':'trade'});});
@@ -17791,7 +17810,7 @@ function sbiSplitInputs(text){
 let sbiTradePending=[];
 function sbiTradeOpen(){document.getElementById('sbiTradeModal').style.display='flex';document.getElementById('sbiTradeResult').textContent='CSVまたは見出し付きの表を入力し、「確認」を押してください。';}
 async function sbiTradeFile(e){try{const parts=[];for(const f of e.target.files){const b=await f.arrayBuffer(),u=new TextDecoder('utf-8').decode(b);parts.push(u.includes('�')?new TextDecoder('shift-jis').decode(b):u);}document.getElementById('sbiTradeText').value=parts.join('\n');sbiTradePreview();}catch(err){document.getElementById('sbiTradeResult').textContent=err.message;}e.target.value='';}
-function sbiTradePreview(){try{const source=document.getElementById('sbiTradeText').value;const segs=sbiSplitInputs(source);if(segs){let tr=0,tx=0;segs.forEach(g=>{if(g.kind==='trade')tr+=sbiTradeParse(g.text).filter(t=>t.side==='sell').length;else tx+=sbiTaxParse(g.text).trades.length;});document.getElementById('sbiTradeResult').innerHTML=`<p>約定履歴CSVと譲渡益税明細CSVの同時取込：現物売 ${tr}件／譲渡益税明細 ${tx}件。約定履歴を先に反映し、続けて譲渡益税明細で取得原価・確定損益を補完します（順不同でも、保存済みの明細から後で原価が付きます）。</p><p>NISA分は譲渡益税明細の対象外のため、原価未確認のまま損益を確定扱いにしません。</p><button class="btn-accent" onclick="sbiMixedApply()">両方を反映</button>`;return;}if(sbiTaxIsText(source)){sbiTaxPreview(source);return;}const parsed=sbiTradeParse(source),seen=new Set();sbiTradePending=parsed.filter(t=>{if(seen.has(t.key))return false;seen.add(t.key);return true;});const st=sbiTradeState(),known=new Set(st.trades.map(t=>t.key));document.getElementById('sbiTradeResult').innerHTML=(parsed.excluded.length?'<p style="color:var(--danger)">除外した行（反映しません）：<br>'+parsed.excluded.map(sbiTradeEsc).join('<br>')+'</p>':'')+'<p>同一日・銘柄・口座・売買・数量・単価を重複判定キーに使用。同条件の別約定は区別できないため、分割約定は事前に確認してください。</p><table style="width:100%;font-size:12px"><tr><th>約定日</th><th>銘柄</th><th>取引</th><th>数量</th><th>単価</th><th>処理</th></tr>'+sbiTradePending.map(t=>`<tr><td>${t.date}</td><td>${sbiTradeEsc(t.name)} ${t.code}</td><td>${t.side==='mbuy'?'信用買建':t.side==='msell'?'返済売':t.side==='sell'?'売':'買'}</td><td>${t.shares}</td><td>${t.price}</td><td>${known.has(t.key)||slData.some(d=>d.sbiTradeKey===t.key)?'取込済':t.side==='sell'&&sbiTradeLegacy(t).length?'既存売却と一致（履歴を追加しない）':'新規'}</td></tr>`).join('')+'</table><button class="btn-accent" onclick="sbiTradeApply()">この内容を反映</button>'; }catch(e){sbiTradePending=[];document.getElementById('sbiTradeResult').textContent=e.message;}}
+function sbiTradePreview(){try{const source=document.getElementById('sbiTradeText').value;const segs=sbiSplitInputs(source);if(segs){let tr=0,tx=0;segs.forEach(g=>{if(g.kind==='trade')tr+=sbiTradeParse(g.text).filter(t=>['sell','msell','mbuyback'].includes(t.side)).length;else tx+=sbiTaxParse(g.text).trades.length;});document.getElementById('sbiTradeResult').innerHTML=`<p>約定履歴CSVと譲渡益税明細CSVの同時取込：売却・信用決済 ${tr}件／譲渡益税明細 ${tx}件。約定履歴を先に反映し、続けて譲渡益税明細で取得原価・確定損益を補完します（順不同でも、保存済みの明細から後で原価が付きます）。</p><p>NISA分は譲渡益税明細の対象外のため、原価未確認のまま損益を確定扱いにしません。</p><button class="btn-accent" onclick="sbiMixedApply()">両方を反映</button>`;return;}if(sbiTaxIsText(source)){sbiTaxPreview(source);return;}const parsed=sbiTradeParse(source),seen=new Set();sbiTradePending=parsed.filter(t=>{if(seen.has(t.key))return false;seen.add(t.key);return true;});const st=sbiTradeState(),known=new Set(st.trades.map(t=>t.key));document.getElementById('sbiTradeResult').innerHTML=(parsed.excluded.length?'<p style="color:var(--danger)">除外した行（反映しません）：<br>'+parsed.excluded.map(sbiTradeEsc).join('<br>')+'</p>':'')+'<p>同一日・銘柄・口座・売買・数量・単価を重複判定キーに使用。同条件の別約定は区別できないため、分割約定は事前に確認してください。</p><table style="width:100%;font-size:12px"><tr><th>約定日</th><th>銘柄</th><th>取引</th><th>数量</th><th>単価</th><th>処理</th></tr>'+sbiTradePending.map(t=>`<tr><td>${t.date}</td><td>${sbiTradeEsc(t.name)} ${t.code}</td><td>${t.side==='mbuy'?'信用買建':t.side==='mshort'?'信用売建':t.side==='msell'?'信用返済売':t.side==='mbuyback'?'信用返済買':t.side==='sell'?'売':'買'}</td><td>${t.shares}</td><td>${t.price}</td><td>${known.has(t.key)||slData.some(d=>d.sbiTradeKey===t.key)?'取込済':t.side==='sell'&&sbiTradeLegacy(t).length?'既存売却と一致（履歴を追加しない）':'新規'}</td></tr>`).join('')+'</table><button class="btn-accent" onclick="sbiTradeApply()">この内容を反映</button>'; }catch(e){sbiTradePending=[];document.getElementById('sbiTradeResult').textContent=e.message;}}
 function sbiTradeBaseline(){const date=document.getElementById('sbiTradeBaseDate').value;if(!date){alert('現在の保有残高が、いつの売買まで反映済みか日付を指定してください');return;}const st=sbiTradeState();if(st.baseline&&!confirm('基準残高を現在の保有残高に置き換えますか？'))return;st.baseline={date,accounts:JSON.parse(JSON.stringify(amAccounts.filter(a=>!a.sold&&a.broker==='SBI証券'&&a.code)))};localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(st));document.getElementById('sbiTradeResult').textContent=`${date} 終了時点の基準残高を保存しました。以後の買付・売却を漏れなく取り込んでください。`;sbiTradeSaveCloud(st);}
 async function sbiTradeApply(){try{
  // Reparse editable source; never apply stale preview data.
@@ -17814,8 +17833,8 @@ async function sbiTradeApply(){try{
   const gross=t.shares*t.price,fee=storedTax?storedTax.fee:t.fee,tax=t.tax,cost=storedTax?storedTax.cost:t.cost,gain=storedTax?storedTax.gain:(cost===null?null:gross-(fee||0)-cost);
    if(cost!=null)costFilled++;else{costMissing++;if(t.account.startsWith('NISA'))costMissingNisa++;}
   nextSales.push({id:slUID(),name:t.name||t.code,code:t.code,cat:'個別株',shares:t.shares,sellPrice:t.price,buyPrice:cost===null?0:cost/t.shares,date:t.date,account:t.account.startsWith('NISA')?'NISA':t.account,memo:'SBI約定履歴。'+(storedTax?'SBI譲渡益税明細の取得金額・損益金額で確認済み。':cost===null?(t.account.startsWith('NISA')?'NISA分は譲渡益税明細の対象外で、取得原価未確認のため確定損益は未確認。':'取得費未記載のため確定損益未確認。譲渡益税明細CSVを取り込むと補完されます。'):'')+'受渡金額・税額は原資料値。',sellTotal:gross,cost,gain,tax,net:t.net===null?(fee!==null&&tax!==null?gross-fee-tax:null):t.net,sbiTradeKey:t.key,settlementDate:t.settle,fee,broker:'SBI証券',taxCostSource:storedTax?'SBI譲渡益税明細':undefined,taxBuyDate:storedTax?storedTax.buyDate:undefined});added++;}
- const mr=sbiMarginRealized(trades,nextSales);mr.added.forEach(d=>nextSales.push(d));mr.updated.forEach(u=>{const d=nextSales.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
- const backup={accounts:amAccounts,sales:slData,state:st};localStorage.setItem('indexSbiTrades_beforeImport',JSON.stringify(backup));st.trades=trades;localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(st));slData=nextSales;if(nextAccounts)amAccounts=nextAccounts;amSaveToLocal();slSaveData();amRender();slRender();refreshHome();if(typeof pnlRender==='function')pnlRender();await amSaveToSheet();await sbiTradeSaveCloud(st);document.getElementById('sbiTradeResult').textContent=`反映完了：対象外／照合不可 ${input.excluded.length}行（未反映）／新規売却 ${added}件／取込済 ${skipped}件／既存売却との照合 ${linked}件。${mode==='balance'?'基準残高から株数を再計算しました。':'現在の株数・預かり金は変更していません。'} 現物売の取得原価が付いた分 ${costFilled}件／原価未確認 ${costMissing}件（うちNISA ${costMissingNisa}件は譲渡益税明細の対象外、残り ${costMissing-costMissingNisa}件は譲渡益税明細CSVの取込で補完可能）。原価未確認分の損益は確定扱いにしません。${ambiguous?`照合候補が複数で付けなかった分 ${ambiguous}件（売却タブで確認してください）。`:''}${(mr.added.length||mr.updated.length||mr.skipped)?' 信用買い返済：売却タブへ追加 '+mr.added.length+'件／補完 '+mr.updated.length+'件／取込済 '+mr.skipped+'件（買方金利は未反映）。':''}`;
+ const mr=sbiMarginRealized(trades,nextSales,st.taxTrades||[]);mr.added.forEach(d=>nextSales.push(d));mr.updated.forEach(u=>{const d=nextSales.find(x=>x.sbiTradeKey===u.key);if(d){d.cost=u.cost;d.buyPrice=u.buyPrice;d.gain=u.gain;d.tax=u.tax;d.net=u.net;d.sellTotal=u.sellTotal;d.sellPrice=u.sellPrice;d.margin=true;d.marginKind=u.marginKind;d.memo=String(d.memo||'').replace('建玉の約定履歴が不足のため確定損益は未確認。','');}});
+ const backup={accounts:amAccounts,sales:slData,state:st};localStorage.setItem('indexSbiTrades_beforeImport',JSON.stringify(backup));st.trades=trades;localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(st));slData=nextSales;if(nextAccounts)amAccounts=nextAccounts;amSaveToLocal();slSaveData();amRender();slRender();refreshHome();if(typeof pnlRender==='function')pnlRender();await amSaveToSheet();await sbiTradeSaveCloud(st);document.getElementById('sbiTradeResult').textContent=`反映完了：対象外／照合不可 ${input.excluded.length}行（未反映）／新規売却 ${added}件／取込済 ${skipped}件／既存売却との照合 ${linked}件。${mode==='balance'?'基準残高から株数を再計算しました。':'現在の株数・預かり金は変更していません。'} 現物売の取得原価が付いた分 ${costFilled}件／原価未確認 ${costMissing}件（うちNISA ${costMissingNisa}件は譲渡益税明細の対象外、残り ${costMissing-costMissingNisa}件は譲渡益税明細CSVの取込で補完可能）。原価未確認分の損益は確定扱いにしません。${ambiguous?`照合候補が複数で付けなかった分 ${ambiguous}件（売却タブで確認してください）。`:''}${(mr.added.length||mr.updated.length||mr.skipped)?' 信用決済（返済売・返済買）：売却タブへ追加 '+mr.added.length+'件／補完 '+mr.updated.length+'件／取込済 '+mr.skipped+'件（金利・貸株料・逆日歩は未反映）。':''}`;
  }catch(e){document.getElementById('sbiTradeResult').textContent='反映できません：'+e.message;}}
 async function sbiTradeSaveCloud(st){if(!amIsOnline||!amSpreadsheetId)return;try{const info=await gapi.client.sheets.spreadsheets.get({spreadsheetId:amSpreadsheetId,fields:'sheets.properties.title'});if(!info.result.sheets.some(s=>s.properties.title==='sbi_trade_state'))await gapi.client.sheets.spreadsheets.batchUpdate({spreadsheetId:amSpreadsheetId,resource:{requests:[{addSheet:{properties:{title:'sbi_trade_state'}}}]}});const chunks=JSON.stringify(st).match(/[\s\S]{1,30000}/g)||[];await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:amSpreadsheetId,range:'sbi_trade_state!A:A'});await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:amSpreadsheetId,range:'sbi_trade_state!A1',valueInputOption:'RAW',resource:{values:chunks.map(x=>[x])}});}catch(e){showToast('取引台帳はこの端末に保存済み。同期失敗のため他端末での取り込みを控えてください',7000);}}
 function sbiTradeExport(){const data=JSON.stringify({state:sbiTradeState(),sales:slData,accounts:amAccounts},null,2),url=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='sbi-trades-backup.json';a.click();URL.revokeObjectURL(url);}
@@ -17827,25 +17846,27 @@ function sbiTaxParse(text){
  const rows=sbiTradeCells(text.replace(/^\uFEFF/,'')),h=rows.findIndex(r=>r.includes('取得/新規金額')&&r.includes('損益金額/徴収額'));if(h<0)throw Error('譲渡益税明細の見出しが見つかりません');
  const head=rows[h],ix=k=>head.indexOf(k),num=v=>{const x=String(v??'').replace(/[,，\s株口円￥¥]/g,'');if(!x||/^[-—]+$/.test(x))return null;const n=Number(x);return Number.isFinite(n)?n:null;},trades=[],excluded=[],taxRows=[];
  for(let i=h+1;i<rows.length;i++){const r=rows[i],get=k=>r[ix(k)]||'',type=get('取引');if(/譲渡益税徴収額|譲渡益税還付金/.test(r[0])){taxRows.push({date:sbiTradeDate(get('受渡日')),amount:num(get('損益金額/徴収額')),label:r[0]});continue;}
-  if(!type)continue;if(/配当金|分配金/.test(type))continue;if(type!=='現物売'&&type!=='株式現物売'){excluded.push(`${get('銘柄')||type}（${type}・対象外）`);continue;}
+  if(!type)continue;if(/配当金|分配金/.test(type))continue;const isBuyback=/信用返済買|信返買/.test(type);if(type!=='現物売'&&type!=='株式現物売'&&!isBuyback){excluded.push(`${get('銘柄')||type}（${type}・対象外）`);continue;}
   if(get('譲渡益取消区分').trim())throw Error(`行${i+1}: 取消・訂正区分があるため自動補完できません`);
-  const t={code:sbiNormCode(get('銘柄コード')),name:get('銘柄').trim(),date:sbiNormDate(get('約定日')),settle:sbiNormDate(get('受渡日')),shares:num(get('数量')),cost:num(get('取得/新規金額')),gain:num(get('損益金額/徴収額')),total:num(get('売却/決済金額')),fee:num(get('費用')),buyDate:sbiNormDate(get('取得/新規年月日'))};
+  const rawCost=num(get('取得/新規金額')),rawTotal=num(get('売却/決済金額'));
+  // 返済買は「取得/新規金額」=空売り金額、「売却/決済金額」=買戻し金額（費用込）。記録の意味に合わせて入れ替える
+  const t={code:sbiNormCode(get('銘柄コード')),name:get('銘柄').trim(),date:sbiNormDate(get('約定日')),settle:sbiNormDate(get('受渡日')),shares:num(get('数量')),cost:isBuyback?rawTotal:rawCost,gain:num(get('損益金額/徴収額')),total:isBuyback?rawCost:rawTotal,fee:num(get('費用')),buyDate:sbiNormDate(get('取得/新規年月日'))};
   if(!/^(\d{4}|\d{3}[A-Z])$/.test(t.code)||!t.date||!(t.shares>0)||t.cost===null||t.gain===null||!(t.total>0))throw Error(`行${i+1}: コード・日付・数量・取得金額・損益を確認してください`);
-  t.fee=t.fee===null?0:t.fee;t.price=Math.round(((t.total+t.fee)/t.shares)*100)/100;t.side='sell';t.account='特定';t.key=sbiTradeKey(t);
-   const dup=trades.find(x=>x.code===t.code&&x.date===t.date&&Math.abs(x.price-t.price)<=0.51);
-   if(dup){dup.shares+=t.shares;dup.cost+=t.cost;dup.gain+=t.gain;dup.total+=t.total;dup.fee+=t.fee;dup.price=Math.round(((dup.total+dup.fee)/dup.shares)*100)/100;dup.key=sbiTradeKey(dup);}else trades.push(t);
+  t.fee=t.fee===null?0:t.fee;t.side=isBuyback?'mbuyback':'sell';t.price=Math.round(((isBuyback?t.cost-t.fee:t.total+t.fee)/t.shares)*100)/100;t.account='特定';t.key=sbiTradeKey(t);
+   const dup=trades.find(x=>x.code===t.code&&x.date===t.date&&x.side===t.side&&Math.abs(x.price-t.price)<=0.51);
+   if(dup){dup.shares+=t.shares;dup.cost+=t.cost;dup.gain+=t.gain;dup.total+=t.total;dup.fee+=t.fee;dup.price=Math.round(((dup.side==='mbuyback'?dup.cost-dup.fee:dup.total+dup.fee)/dup.shares)*100)/100;dup.key=sbiTradeKey(dup);}else trades.push(t);
  }
  const cashRows=accountingParseCashRows(text);if(!trades.length&&!cashRows.length)throw Error('取り込み可能な売却・配当・税額の明細がありません');return {trades,excluded,taxRows,cashRows};
 }
-function sbiTaxPreview(text){const p=sbiTaxParse(text),sum=p.trades.reduce((s,t)=>s+t.gain,0);let fc={upd:0,add:0,amb:0};p.trades.forEach(t=>{const r=sbiTaxMatchSale(t,slData);if(r.ambiguous)fc.amb++;else if(r.match)fc.upd++;else fc.add++;});document.getElementById('sbiTradeResult').innerHTML=`<p>譲渡益税明細：売却 ${p.trades.length}件／税引前損益合計 ${sum.toLocaleString()}円。既存の売却を補完し、未登録分は追加します。保有株数は変更しません。照合見込み：既存売却へ補完 ${fc.upd}件／新規追加 ${fc.add}件／候補が複数で付けない分 ${fc.amb}件。再取込は重複追加せず更新します。</p><p>税徴収・還付は受渡日単位の別明細なので、銘柄別に推定配分しません。NISA分はこの資料の対象外です。</p><table style="width:100%;font-size:12px"><tr><th>約定日</th><th>銘柄</th><th>数量</th><th>取得費</th><th>確定損益</th></tr>${p.trades.map(t=>`<tr><td>${t.date}</td><td>${sbiTradeEsc(t.name)}</td><td>${t.shares}</td><td>${t.cost.toLocaleString()}</td><td>${t.gain.toLocaleString()}</td></tr>`).join('')}</table><p>別集計：配当 ${p.cashRows.filter(r=>r.type==='dividend').length}明細／税額 ${p.cashRows.filter(r=>r.type!=='dividend').length}明細。<br>対象外：${p.excluded.map(sbiTradeEsc).join('、')||'なし'}</p><button class="btn-accent" onclick="sbiTaxApply()">取得費・損益を反映</button>`;}
+function sbiTaxPreview(text){const p=sbiTaxParse(text),sum=p.trades.reduce((s,t)=>s+t.gain,0);let fc={upd:0,add:0,amb:0};p.trades.forEach(t=>{const r=sbiTaxMatchSale(t,slData);if(r.ambiguous)fc.amb++;else if(r.match)fc.upd++;else fc.add++;});document.getElementById('sbiTradeResult').innerHTML=`<p>譲渡益税明細：売却・信用返済買 ${p.trades.length}件／税引前損益合計 ${sum.toLocaleString()}円。既存の売却を補完し、未登録分は追加します。保有株数は変更しません。照合見込み：既存売却へ補完 ${fc.upd}件／新規追加 ${fc.add}件／候補が複数で付けない分 ${fc.amb}件。再取込は重複追加せず更新します。</p><p>税徴収・還付は受渡日単位の別明細なので、銘柄別に推定配分しません。NISA分はこの資料の対象外です。</p><table style="width:100%;font-size:12px"><tr><th>約定日</th><th>銘柄</th><th>区分</th><th>数量</th><th>原価（返済買は買戻し金額）</th><th>確定損益</th></tr>${p.trades.map(t=>`<tr><td>${t.date}</td><td>${sbiTradeEsc(t.name)}</td><td>${t.side==='mbuyback'?'信用返済買':'現物売'}</td><td>${t.shares}</td><td>${t.cost.toLocaleString()}</td><td>${t.gain.toLocaleString()}</td></tr>`).join('')}</table><p>別集計：配当 ${p.cashRows.filter(r=>r.type==='dividend').length}明細／税額 ${p.cashRows.filter(r=>r.type!=='dividend').length}明細。<br>対象外：${p.excluded.map(sbiTradeEsc).join('、')||'なし'}</p><button class="btn-accent" onclick="sbiTaxApply()">取得費・損益を反映</button>`;}
 async function sbiTaxApply(){try{
 const p=sbiTaxParse(document.getElementById('sbiTradeText').value),next=JSON.parse(JSON.stringify(slData));let added=0,updated=0,ambiguous=0;const ambList=[];for(const t of p.trades){
   const r=sbiTaxMatchSale(t,next);
   if(r.ambiguous){ambiguous++;ambList.push(`${t.code} ${t.date}`);continue;}
-  let d=r.match;if(!d){d={id:slUID(),name:t.name,cat:'個別株',shares:t.shares,sellPrice:t.price,date:t.date,account:'特定',sellTotal:t.total+t.fee,tax:null,net:null};next.push(d);added++;}else updated++;
- Object.assign(d,{code:t.code,broker:'SBI証券',sbiTradeKey:d.sbiTradeKey||t.key,buyPrice:t.cost/t.shares,cost:t.cost,gain:t.gain,fee:t.fee,settlementDate:t.settle,taxCostSource:'SBI譲渡益税明細',taxBuyDate:t.buyDate,memo:(d.memo||'').replace('取得費未記載の場合は確定損益未確認。','').replace(/\nSBI譲渡益税明細の取得金額・損益金額で確認済み。/g,'')+'\nSBI譲渡益税明細の取得金額・損益金額で確認済み。'});
+  let d=r.match;if(!d){d={id:slUID(),name:t.name,cat:'個別株',shares:t.shares,sellPrice:t.side==='mbuyback'?t.total/t.shares:t.price,date:t.date,account:'特定',sellTotal:t.side==='mbuyback'?t.total:t.total+t.fee,tax:null,net:null,margin:t.side==='mbuyback',marginKind:t.side==='mbuyback'?'返済買':undefined};next.push(d);added++;}else updated++;
+ Object.assign(d,{code:t.code,broker:'SBI証券',sbiTradeKey:d.sbiTradeKey||t.key,buyPrice:t.cost/t.shares,cost:t.cost,gain:t.gain,fee:t.fee,settlementDate:t.settle,taxCostSource:'SBI譲渡益税明細',taxBuyDate:t.buyDate,sellPrice:t.side==='mbuyback'?t.total/t.shares:t.price,sellTotal:t.side==='mbuyback'?t.total:t.total+t.fee,margin:t.side==='mbuyback'?true:d.margin,marginKind:t.side==='mbuyback'?'返済買':d.marginKind,memo:(d.memo||'').replace('取得費未記載の場合は確定損益未確認。','').replace(/\nSBI譲渡益税明細の取得金額・損益金額で確認済み。/g,'')+'\nSBI譲渡益税明細の取得金額・損益金額で確認済み。'});
  }
- const st=sbiTradeState();localStorage.setItem('indexSbiTrades_beforeImport',JSON.stringify({accounts:amAccounts,sales:slData,state:st}));tradeMergeCash(st,p.cashRows);st.taxRows=p.taxRows;const taxMap=new Map((st.taxTrades||[]).map(x=>[x.key,x]));p.trades.forEach(t=>taxMap.set(t.key,t));st.taxTrades=[...taxMap.values()];(st.trades||[]).forEach(tr=>{if(tr.side==='sell'&&tr.account==='特定'){const m=sbiStoredTaxFor(tr,st);if(m)tr.cost=m.cost;}});localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(st));slData=next;slSaveData();slRender();pnlRender();await slSaveToSheet();await sbiTradeSaveCloud(st);document.getElementById('sbiTradeResult').textContent=`損益を反映しました：取得原価が付いた分 ${updated+added}件（既存売却を補完・更新 ${updated}件／未登録売却を追加 ${added}件。再取込は重複追加しません）。原価を付けなかった分 ${ambiguous}件${ambiguous?'（照合候補が複数：'+ambList.join('、')+'。誤って付けないため未反映）':''}。税引前損益 ${p.trades.reduce((s,t)=>s+t.gain,0).toLocaleString()}円。配当・税額 ${p.cashRows.length}明細は別集計へ保存。NISA分は譲渡益税明細の対象外で未補完です（原価未確認の損益は確定扱いにしません）。明細は保存済みのため、後から約定履歴CSVを取り込んでも原価が付きます。`;
+ const st=sbiTradeState();localStorage.setItem('indexSbiTrades_beforeImport',JSON.stringify({accounts:amAccounts,sales:slData,state:st}));tradeMergeCash(st,p.cashRows);st.taxRows=p.taxRows;const taxMap=new Map((st.taxTrades||[]).map(x=>[x.key,x]));p.trades.forEach(t=>taxMap.set(t.key,t));st.taxTrades=[...taxMap.values()];(st.trades||[]).forEach(tr=>{if((tr.side==='sell'||tr.side==='mbuyback')&&tr.account==='特定'){const m=sbiStoredTaxFor(tr,st);if(m)tr.cost=m.cost;}});localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(st));slData=next;slSaveData();slRender();pnlRender();await slSaveToSheet();await sbiTradeSaveCloud(st);document.getElementById('sbiTradeResult').textContent=`損益を反映しました：取得原価が付いた分 ${updated+added}件（既存売却を補完・更新 ${updated}件／未登録の売却・決済を追加 ${added}件。再取込は重複追加しません）。原価を付けなかった分 ${ambiguous}件${ambiguous?'（照合候補が複数：'+ambList.join('、')+'。誤って付けないため未反映）':''}。税引前損益 ${p.trades.reduce((s,t)=>s+t.gain,0).toLocaleString()}円。配当・税額 ${p.cashRows.length}明細は別集計へ保存。NISA分は譲渡益税明細の対象外で未補完です（原価未確認の損益は確定扱いにしません）。明細は保存済みのため、後から約定履歴CSVを取り込んでも原価が付きます。`;
  }catch(e){document.getElementById('sbiTradeResult').textContent='補完できません：'+e.message;}}
 async function sbiMixedApply(){const el=document.getElementById('sbiTradeText'),orig=el.value,segs=sbiSplitInputs(orig);if(!segs){sbiTradePreview();return;}const msgs=[];try{for(const g of segs.filter(x=>x.kind==='trade')){el.value=g.text;await sbiTradeApply();msgs.push(document.getElementById('sbiTradeResult').textContent);}for(const g of segs.filter(x=>x.kind==='tax')){el.value=g.text;await sbiTaxApply();msgs.push(document.getElementById('sbiTradeResult').textContent);}}finally{el.value=orig;}document.getElementById('sbiTradeResult').textContent='同時取込の結果：\n'+msgs.join('\n');}
 
@@ -18568,8 +18589,8 @@ function tradePnlExtra(y1,m1,y2,m2){const e=document.getElementById('pnl-separat
 function accountingParseCashRows(text){const rows=sbiTradeCells(text.replace(/^\uFEFF/,'')),h=rows.findIndex(r=>r.includes('損益金額/徴収額')&&r.includes('取引'));if(h<0)return [];const head=rows[h],ix=k=>head.indexOf(k),groups=new Map();for(const r of rows.slice(h+1)){const get=k=>r[ix(k)]||'',label=r[0]||'',type=get('取引'),isTax=/^(?:譲渡益税|配当所得税).*(?:徴収|還付)/.test(label);let kind,amount,name,code='';if(isTax){kind=/^配当/.test(label)?'dividend_tax':'sale_tax';amount=Number(String(get('損益金額/徴収額')).replace(/[,，\s]/g,''));if(!Number.isFinite(amount))throw Error('税額の数値を読み取れません');if(/還付/.test(label))amount=-Math.abs(amount);name=label;}else if(/配当金|分配金/.test(type)&&!/税|徴収|還付/.test(type)){kind='dividend';amount=Number(String(get('損益金額/徴収額')).replace(/[,，\s]/g,''));if(!Number.isFinite(amount))throw Error('配当金額を読み取れません');name=get('銘柄');code=get('銘柄コード').trim();}else continue;const date=sbiTradeDate(get('受渡日'));if(!date)throw Error('配当・税額の受渡日を読み取れません');const id='SBI|'+kind+'|'+date+'|'+(kind==='dividend'?(code||name):'');if(!groups.has(id))groups.set(id,{id,type:kind,date,name,code,amount:0,accountKind:'specified',broker:'SBI証券',source:'SBI譲渡益税明細'});groups.get(id).amount+=amount;}return [...groups.values()];}
 function tradeMergeCash(state,rows){const map=new Map(tradeCashRows().map(r=>[r.id,r]));for(const r of rows)map.set(r.id,r);state.cashRows=[...map.values()];return state;}
 function slRender(){const list=document.getElementById('sl-list'),empty=document.getElementById('sl-empty'),summary=document.getElementById('sl-summary');if(!list||!empty||!summary)return;const selected=(slData||[]).filter(d=>tradeAccountMatches(d)&&!['dividend','sale_tax','dividend_tax'].includes(d.type));const known=selected.filter(d=>tradeNum(d.gain)!==null),gain=known.reduce((s,d)=>s+Number(d.gain),0),unknown=selected.length-known.length;const sel=document.getElementById('sl-account-scope');if(sel)sel.value=tradeAccountScope;
- summary.innerHTML='<div class="metric"><div class="label">売却金額（全期間）</div><div class="value">'+tradeMoney(selected.reduce((s,d)=>s+(Number(d.sellTotal)||0),0))+'</div></div><div class="metric"><div class="label">売却損益（税引前）</div><div class="value '+(gain>=0?'up':'down')+'">'+(known.length?tradeMoney(gain,true):'未確認')+'</div><small>'+selected.length+'件'+(unknown?'／損益未確認 '+unknown+'件を除外':'')+'</small></div>';
- empty.style.display=selected.length?'none':'block';empty.innerHTML='選択した口座の売却記録がありません';list.innerHTML=[...selected].sort((a,b)=>String(b.date||'').localeCompare(a.date||'')).map(d=>'<div class="card" style="padding:14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:10px"><div><b>'+esc(d.name||'')+'</b> <small>'+esc(tradeAccountLabel(d))+'</small><div style="font-size:11px;color:var(--text3);margin-top:5px">約定日 '+esc(d.date||'未設定')+' ／ '+esc(d.broker||'証券会社未設定')+'</div></div><b style="white-space:nowrap;color:'+(d.gain==null?'var(--text3)':d.gain>=0?'var(--green)':'var(--danger)')+'">'+tradeMoney(d.gain,true)+'</b></div><div style="font-size:12px;margin-top:10px">数量 '+(Number(d.shares)||0).toLocaleString()+' ／ 売却金額 '+tradeMoney(d.sellTotal)+' ／ 取得費 '+tradeMoney(d.cost)+'</div><button class="btn-sm" style="margin-top:10px" onclick="slOpenModal(decodeURIComponent(\''+encodeURIComponent(String(d.id)).replace(/'/g,'%27')+'\'))">編集</button></div>').join('');
+ summary.innerHTML='<div class="metric"><div class="label">売却・空売り金額（全期間）</div><div class="value">'+tradeMoney(selected.reduce((s,d)=>s+(Number(d.sellTotal)||0),0))+'</div></div><div class="metric"><div class="label">確定損益（税引前）</div><div class="value '+(gain>=0?'up':'down')+'">'+(known.length?tradeMoney(gain,true):'未確認')+'</div><small>'+selected.length+'件'+(unknown?'／損益未確認 '+unknown+'件を除外':'')+'</small></div>';
+ empty.style.display=selected.length?'none':'block';empty.innerHTML='選択した口座の売却記録がありません';list.innerHTML=[...selected].sort((a,b)=>String(b.date||'').localeCompare(a.date||'')).map(d=>'<div class="card" style="padding:14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:10px"><div><b>'+esc(d.name||'')+'</b> <small>'+esc(tradeAccountLabel(d))+(d.marginKind?' ／ 信用'+esc(d.marginKind):(d.margin?' ／ 信用返済売':''))+'</small><div style="font-size:11px;color:var(--text3);margin-top:5px">約定日 '+esc(d.date||'未設定')+' ／ '+esc(d.broker||'証券会社未設定')+'</div></div><b style="white-space:nowrap;color:'+(d.gain==null?'var(--text3)':d.gain>=0?'var(--green)':'var(--danger)')+'">'+tradeMoney(d.gain,true)+'</b></div><div style="font-size:12px;margin-top:10px">数量 '+(Number(d.shares)||0).toLocaleString()+' ／ '+(d.marginKind==='返済買'?'空売り金額 ':'売却金額 ')+tradeMoney(d.sellTotal)+' ／ '+(d.marginKind==='返済買'?'買戻し金額':'取得費')+' '+tradeMoney(d.cost)+'</div><button class="btn-sm" style="margin-top:10px" onclick="slOpenModal(decodeURIComponent(\''+encodeURIComponent(String(d.id)).replace(/'/g,'%27')+'\'))">編集</button></div>').join('');
  const tax=document.getElementById('sl-tax-summary'),cash=tradeCashFiltered(null);if(tax)tax.innerHTML='<b>配当・税額（全期間・別集計）</b>'+tradeCashSummaryHtml(cash)+'<button class="btn-sm" onclick="tradeCashEdit()">＋ 配当・税額を登録</button> <button class="btn-sm" onclick="sbiTradeExport()">配当・税額を含むバックアップ</button>'+tradeNisaUsageHtml()+'<details style="margin-top:10px"><summary>配当・税額の明細 '+cash.length+'件</summary>'+cash.sort((a,b)=>b.date.localeCompare(a.date)).map(r=>'<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px">'+esc(r.date)+' ／ '+esc(({dividend:'配当・分配金',sale_tax:'売却税額',dividend_tax:'配当税額'})[r.type]||r.type)+' ／ '+esc(r.name||'')+' ／ '+esc(tradeAccountLabel(r))+' ／ '+tradeMoney(r.amount)+' <button class="btn-sm" onclick="tradeCashEdit(decodeURIComponent(\''+encodeURIComponent(r.id).replace(/'/g,'%27')+'\'))">編集</button></div>').join('')+'</details>';}
 function tradeCashEdit(id=''){const row=tradeCashRows().find(r=>r.id===id);document.getElementById('trade-cash-id').value=id;for(const [f,v] of Object.entries({type:row?.type||'dividend',date:row?.date||new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Tokyo'}),account:row?.accountKind||'nisa',broker:row?.broker||'SBI証券',name:row?.name||'',amount:row?.amount??''}))document.getElementById('trade-cash-'+f).value=v;document.getElementById('trade-cash-modal').style.display='flex';}
 async function tradeCashSave(){try{const id=document.getElementById('trade-cash-id').value,amount=tradeNum(document.getElementById('trade-cash-amount').value),date=sbiTradeDate(document.getElementById('trade-cash-date').value);if(amount===null||!date)throw Error('日付と金額を入力してください');const state=sbiTradeState(),map=new Map(tradeCashRows().map(r=>[r.id,r])),old=map.get(id)||{};const row={...old,id:id||'manual|'+Date.now()+'|'+Math.random().toString(36).slice(2),date,type:document.getElementById('trade-cash-type').value,accountKind:document.getElementById('trade-cash-account').value,broker:document.getElementById('trade-cash-broker').value.trim(),name:document.getElementById('trade-cash-name').value.trim(),amount,source:'手動登録・編集'};map.set(row.id,row);state.cashRows=[...map.values()];localStorage.setItem(SBI_TRADE_STATE,JSON.stringify(state));document.getElementById('trade-cash-modal').style.display='none';slRender();pnlRender();await sbiTradeSaveCloud(state);}catch(e){showToast(e.message);}}
